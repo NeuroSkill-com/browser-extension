@@ -17,14 +17,23 @@ import type { BrowserConfig } from "./core/types";
 let collector: EventCollector | undefined;
 let brainMonitor: BrainMonitor | undefined;
 let flushAlarm = false;
+let flushTimer: ReturnType<typeof setInterval> | undefined;
 
+/** Runs at startup and after every settings change: one collector and one
+ *  flush timer, whatever the number of changes (they used to pile up, the old
+ *  ones still sending with the old token). */
 async function initialize(): Promise<void> {
   const config = await loadConfig();
+  if (flushTimer) clearInterval(flushTimer);
+  flushTimer = undefined;
   if (!config.enabled) return;
 
-  // Start event collector
-  collector = new EventCollector(config);
-  collector.start();
+  // The event collector: its listeners are registered once.
+  if (collector) collector.setConfig(config);
+  else {
+    collector = new EventCollector(config);
+    collector.start();
+  }
 
   // Start brain monitor
   brainMonitor = new BrainMonitor(config);
@@ -39,7 +48,7 @@ async function initialize(): Promise<void> {
   }
 
   // Also flush on a setInterval for faster batching when service worker is alive
-  setInterval(() => flush(config), config.batchIntervalMs);
+  flushTimer = setInterval(() => flush(config), config.batchIntervalMs);
 
   // Initial connection check
   await checkConnection(config);
@@ -49,7 +58,8 @@ async function flush(config: BrowserConfig): Promise<void> {
   if (!collector) return;
   const events = collector.drain();
   if (events.length === 0) return;
-  await sendBatch(config, events);
+  // Not running, or the token was refused: keep them until the app takes them.
+  if (!(await sendBatch(config, events))) collector.requeue(events);
 }
 
 // ── Service worker lifecycle ─────────────────────────────────────────
@@ -82,8 +92,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   if (message.type === "reconnect") {
     loadConfig().then(async (config) => {
-      const ok = await checkConnection(config);
-      sendResponse({ connected: ok });
+      const connection = await checkConnection(config);
+      sendResponse({ connected: connection === "connected", connection });
     });
     return true; // keep channel open for async response
   }

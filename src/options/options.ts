@@ -73,12 +73,15 @@ $("test-btn")!.addEventListener("click", async () => {
   $("token-status")!.textContent = "Testing...";
   $("token-status")!.className = "hint";
 
-  const ok = await checkConnection(config);
-  if (ok) {
+  const connection = await checkConnection(config);
+  if (connection === "connected") {
     $("token-status")!.textContent = "Connected successfully";
     $("token-status")!.className = "hint success";
+  } else if (connection === "unauthorized") {
+    $("token-status")!.textContent = "The NeuroSkill app refused this token — copy a new one from the app";
+    $("token-status")!.className = "hint error";
   } else {
-    $("token-status")!.textContent = "Could not connect — is the daemon running?";
+    $("token-status")!.textContent = "Could not reach the NeuroSkill app — is it running?";
     $("token-status")!.className = "hint error";
   }
 });

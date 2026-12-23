@@ -5,6 +5,7 @@ import type { BrainState } from "../core/types";
 
 interface StatusResponse {
   connected: boolean;
+  connection?: "connected" | "disconnected" | "unauthorized";
   eventsSent: number;
   brain: BrainState | null;
 }
@@ -22,9 +23,15 @@ async function updateUI(): Promise<void> {
   if (response.connected) {
     statusEl.className = "status connected";
     statusText.textContent = "Connected";
+    statusEl.title = "";
+  } else if (response.connection === "unauthorized") {
+    statusEl.className = "status disconnected";
+    statusText.textContent = "Token refused";
+    statusEl.title = "The NeuroSkill app refused the token — pair again in Settings";
   } else {
     statusEl.className = "status disconnected";
-    statusText.textContent = "Disconnected";
+    statusText.textContent = "App not running";
+    statusEl.title = "Start the NeuroSkill app, then Reconnect";
   }
 
   // Events count
@@ -34,7 +41,8 @@ async function updateUI(): Promise<void> {
   const brain = response.brain;
   const brainSection = $("brain-section");
 
-  if (brain && (brain.flow || brain.fatigue || brain.streak || brain.taskType)) {
+  // Only while connected: the last numbers would read as current.
+  if (response.connected && brain && (brain.flow || brain.fatigue || brain.streak || brain.taskType)) {
     brainSection.classList.remove("hidden");
 
     // Flow

@@ -1,22 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 NeuroSkill.com
 
-import { discoverDaemonPort, getBrowserEventsUrl, resetDiscoveredPort } from "./config";
+import { discoverDaemonPort, getBrowserEventsUrl } from "./config";
 import type { BrowserConfig, BrowserEvent } from "./types";
+
+/** The app answered; it is not running; or it refused the token (pair again). */
+export type Connection = "connected" | "disconnected" | "unauthorized";
 
 export interface DaemonStatus {
   connected: boolean;
+  connection: Connection;
   eventsSent: number;
 }
 
-let connected = false;
+let connection: Connection = "disconnected";
 let eventsSent = 0;
 
 export function getDaemonStatus(): DaemonStatus {
-  return { connected, eventsSent };
+  return { connected: connection === "connected", connection, eventsSent };
 }
 
-/** Send a batch of browser events to the daemon. */
+function note(resp: Response): void {
+  if (resp.ok) connection = "connected";
+  else if (resp.status === 401) connection = "unauthorized";
+}
+
+function authHeaders(config: BrowserConfig, json: boolean): Record<string, string> {
+  const headers: Record<string, string> = json ? { "Content-Type": "application/json" } : {};
+  if (config.authToken) headers["Authorization"] = `Bearer ${config.authToken}`;
+  return headers;
+}
+
+/** Send a batch of browser events to the NeuroSkill app. False: keep them for later. */
 export async function sendBatch(
   config: BrowserConfig,
   events: BrowserEvent[],
@@ -24,38 +39,23 @@ export async function sendBatch(
   if (events.length === 0) return true;
 
   const port = await discoverDaemonPort(config);
-  const url = getBrowserEventsUrl(config, port);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (config.authToken) {
-    headers["Authorization"] = `Bearer ${config.authToken}`;
-  }
-
   try {
-    const resp = await fetch(url, {
+    const resp = await fetch(getBrowserEventsUrl(config, port), {
       method: "POST",
-      headers,
+      headers: authHeaders(config, true),
       body: JSON.stringify(events),
       signal: AbortSignal.timeout(3000),
     });
-
-    if (resp.ok) {
-      connected = true;
-      eventsSent += events.length;
-      return true;
-    } else if (resp.status === 401) {
-      // Daemon is there, auth issue — still consider connected
-      connected = true;
-      return false;
-    }
-    return false;
+    note(resp);
+    if (resp.ok) eventsSent += events.length;
+    return resp.ok;
   } catch {
-    connected = false;
-    resetDiscoveredPort();
+    connection = "disconnected";
     return false;
   }
 }
 
-/** Fetch JSON from a daemon brain endpoint. */
+/** Fetch JSON from one of the app's brain endpoints. */
 export async function brainGet<T>(
   config: BrowserConfig,
   path: string,
@@ -63,23 +63,19 @@ export async function brainGet<T>(
 ): Promise<T | null> {
   const port = await discoverDaemonPort(config);
   const base = `http://${config.daemonHost}:${port}/v1`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (config.authToken) {
-    headers["Authorization"] = `Bearer ${config.authToken}`;
-  }
-
   try {
     const resp = body
       ? await fetch(`${base}${path}`, {
           method: "POST",
-          headers,
+          headers: authHeaders(config, true),
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(3000),
         })
       : await fetch(`${base}${path}`, {
-          headers,
+          headers: authHeaders(config, true),
           signal: AbortSignal.timeout(3000),
         });
+    note(resp);
     if (!resp.ok) return null;
     return (await resp.json()) as T;
   } catch {
@@ -87,22 +83,17 @@ export async function brainGet<T>(
   }
 }
 
-/** Quick health check — verify daemon is reachable. */
-export async function checkConnection(config: BrowserConfig): Promise<boolean> {
+/** Check that the app answers and accepts the token. */
+export async function checkConnection(config: BrowserConfig): Promise<Connection> {
   const port = await discoverDaemonPort(config);
-  const headers: Record<string, string> = {};
-  if (config.authToken) {
-    headers["Authorization"] = `Bearer ${config.authToken}`;
-  }
   try {
-    const resp = await fetch(
-      `http://${config.daemonHost}:${port}/v1/activity/current-window`,
-      { headers, signal: AbortSignal.timeout(3000) },
-    );
-    connected = resp.ok || resp.status === 401;
-    return connected;
+    const resp = await fetch(`http://${config.daemonHost}:${port}/v1/activity/current-window`, {
+      headers: authHeaders(config, false),
+      signal: AbortSignal.timeout(3000),
+    });
+    connection = resp.ok ? "connected" : resp.status === 401 ? "unauthorized" : "disconnected";
   } catch {
-    connected = false;
-    return false;
+    connection = "disconnected";
   }
+  return connection;
 }

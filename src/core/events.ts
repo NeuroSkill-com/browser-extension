@@ -8,6 +8,9 @@
 import { filterUrl, isDomainAllowed, categorize } from "./privacy";
 import type { BrowserConfig, BrowserEvent, ContentMessage } from "./types";
 
+/** Events kept for the app while it is unreachable (newest win). */
+const MAX_QUEUED = 5_000;
+
 /** Manages browser event listeners and produces BrowserEvent objects. */
 export class EventCollector {
   private queue: BrowserEvent[] = [];
@@ -26,6 +29,17 @@ export class EventCollector {
     this.listenContentMessages();
     this.startTabSnapshot();
     this.emitEnvContext();
+  }
+
+  /** Settings changed: the listeners stay, the new settings apply. */
+  setConfig(config: BrowserConfig): void {
+    this.config = config;
+  }
+
+  /** Put back events that could not be sent, ahead of newer ones. While the
+   *  app is unreachable the queue keeps only the newest MAX_QUEUED. */
+  requeue(events: BrowserEvent[]): void {
+    this.queue = [...events, ...this.queue].slice(-MAX_QUEUED);
   }
 
   /** Drain all queued events. */

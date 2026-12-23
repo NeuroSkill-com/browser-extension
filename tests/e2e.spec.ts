@@ -14,11 +14,18 @@ import * as fs from "fs";
 
 const EXTENSION_PATH = path.resolve(__dirname, "..", "dist", "chrome");
 const DAEMON_HOST = "127.0.0.1";
-const DAEMON_PORT = 18444;
-const AUTH_TOKEN = fs.readFileSync(
-  path.join(process.env.HOME || "~", "Library", "Application Support", "skill", "daemon", "auth.token"),
-  "utf-8",
-).trim();
+// The NeuroSkill app's port; the manifest only allows this one.
+const DAEMON_PORT = Number(process.env.NEUROSKILL_E2E_PORT ?? 18444);
+// Where the app writes its token (skill-daemon-common `paths::token_path`).
+const TOKEN_PATH = process.env.SKILL_DAEMON_CONFIG_ROOT
+  ? path.join(process.env.SKILL_DAEMON_CONFIG_ROOT, "auth.token")
+  : path.join(process.env.HOME || "~", "Library", "Application Support", "skill", "daemon", "auth.token");
+const AUTH_TOKEN = fs.readFileSync(TOKEN_PATH, "utf-8").trim();
+// Screenshots of the popup and options page, for a look at the UX.
+const SHOTS = process.env.NEUROSKILL_E2E_SHOTS;
+async function shot(page: import("@playwright/test").Page, name: string): Promise<void> {
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+}
 
 const DAEMON_URL = `http://${DAEMON_HOST}:${DAEMON_PORT}`;
 
@@ -179,6 +186,8 @@ test.describe("Browser Extension E2E", () => {
     });
     await optionsPage.close();
 
+    const since = Math.floor(Date.now() / 1000) - 5;
+
     // Browse a few pages to generate events
     const page = await context.newPage();
     await page.goto("https://example.com", { waitUntil: "domcontentloaded" });
@@ -189,29 +198,75 @@ test.describe("Browser Extension E2E", () => {
     // Wait for events to flush (batch interval + network)
     await page.waitForTimeout(3000);
 
-    // Check daemon received browser events
-    const activities = await daemonPost("/brain/flow-state", { windowSecs: 60 });
-    console.log("  Flow state after browsing:", JSON.stringify(activities));
+    // The app recorded the domains we browsed.
+    let domains = "";
+    for (let i = 0; i < 20 && !/example\.(com|org)/.test(domains); i++) {
+      await page.waitForTimeout(500);
+      domains = JSON.stringify(await daemonPost("/brain/browser-domains", { since }));
+    }
+    console.log(`  Domains recorded by the app: ${domains.slice(0, 200)}`);
+    expect(domains).toMatch(/example\.(com|org)/);
 
-    // Also check the browser_activities table directly
-    const recent = await daemonPost("/activity/browser-events-check", {}).catch(() => null);
-
-    // The extension should have sent at least tab_switch/page_load events
-    // We can verify by checking the popup status
+    // The popup says so.
     const popup2 = await context.newPage();
     await popup2.goto(`chrome-extension://${extId}/popup/popup.html`);
     await popup2.waitForTimeout(2000);
-
-    const eventsText = await popup2.locator("#events-count").textContent();
-    const eventsCount = parseInt(eventsText || "0", 10);
+    await expect(popup2.locator("#status-text")).toHaveText("Connected");
+    const eventsCount = parseInt((await popup2.locator("#events-count").textContent()) || "0", 10);
     console.log(`  Events sent: ${eventsCount}`);
-
-    // If auth token was configured, we should have sent some events
-    // (may be 0 if daemon rejected — that's ok for this test)
-    expect(eventsCount).toBeGreaterThanOrEqual(0);
+    expect(eventsCount).toBeGreaterThan(0);
+    await shot(popup2, "popup-connected");
 
     await popup2.close();
     await page.close();
+  });
+
+  test("a refused token says so in the popup and on the options page", async () => {
+    const extId = getExtensionId(context);
+    if (!extId) {
+      test.skip();
+      return;
+    }
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extId}/options/options.html`);
+    await options.fill("#auth-token", "not-the-apps-token");
+    await options.click("#test-btn");
+    await expect(options.locator("#token-status")).toHaveText(
+      "The NeuroSkill app refused this token — copy a new one from the app",
+    );
+    await shot(options, "options-token-refused");
+
+    // Saved, the popup shows the same state after a reconnect.
+    await options.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          chrome.storage.local.get("neuroskill_config", (r) => {
+            const cfg = { ...(r.neuroskill_config ?? {}), authToken: "not-the-apps-token" };
+            // As Save does: store it, then tell the background.
+            chrome.storage.local.set({ neuroskill_config: cfg }, () => {
+              chrome.runtime.sendMessage({ type: "config_updated" });
+              resolve();
+            });
+          }),
+        ),
+    );
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${extId}/popup/popup.html`);
+    await popup.click("#reconnect-btn");
+    await popup.waitForTimeout(1500);
+    await popup.reload();
+    await expect(popup.locator("#status-text")).toHaveText("Token refused");
+    await expect(popup.locator("#brain-section")).toBeHidden();
+    await shot(popup, "popup-token-refused");
+
+    // Put the right token back for the tests after this one.
+    await options.fill("#auth-token", AUTH_TOKEN);
+    await options.click("#test-btn");
+    await expect(options.locator("#token-status")).toHaveText("Connected successfully");
+    await shot(options, "options-connected");
+    await options.click("#save-btn");
+    await popup.close();
+    await options.close();
   });
 
   test("TOTP pairing page generates and loads", async () => {

@@ -5,7 +5,7 @@
 > ⚠️ **Research tool only — not a medical device.**
 > NeuroSkill is open-source software for exploratory research on attention and EEG. It is **not** cleared or approved by the FDA, CE, or any regulatory body. It must not be used for clinical diagnosis, treatment decisions, or any medical purpose. All metrics are experimental research outputs — not validated clinical measurements. Do not rely on any output of this software for health-related decisions. Consult a qualified healthcare professional for any medical concerns.
 
-The extension records *how* the browser is being used (tab focus, navigation type, scroll cadence, reading time, mouse/click behaviour, page content profile, search refinement, LLM-chat turns, email mode) and feeds that to a local daemon. The daemon computes a documented set of derived metrics — a focus score, a flow heuristic, a fatigue heuristic, a distraction score, a procrastination score — and, if a NeuroSkill EEG headset is streaming, time-aligns those signals with frequency-band power (δ, θ, α, β, γ).
+The extension records *how* the browser is being used (tab focus, navigation type, scroll cadence, reading time, mouse/click behaviour, page content profile, search refinement, LLM-chat turns, email mode) and feeds that to the NeuroSkill app running locally. The app computes a documented set of derived metrics — a focus score, a flow heuristic, a fatigue heuristic, a distraction score, a procrastination score — and, if a NeuroSkill EEG headset is streaming, time-aligns those signals with frequency-band power (δ, θ, α, β, γ).
 
 Output is a structured view of *what already happened* in your browser, with the assumptions behind each derived metric written down so you can decide whether to trust it.
 
@@ -55,14 +55,14 @@ What we **do not read**:
 - **Page content beyond what's needed for classification.** Visible-text capture is bounded (heading + a short visible-text excerpt for content-type classification) and respects the [privacy mode](#privacy).
 - **Form values.** We see that a form was submitted, not what was typed into it.
 - **Clipboard contents.** Only that something was copied/pasted (size class), debounced.
-- **Anything at all when `enabled = false`, the daemon is unreachable, or the domain is on your blocklist.**
+- **Anything at all when `enabled = false`, the NeuroSkill app is unreachable, or the domain is on your blocklist.**
 - **Incognito by default.** `incognitoTracking` defaults off; you must opt in per-window.
 
 ---
 
 ## Derived metrics: formulas and caveats
 
-Every metric the daemon exposes is computed from the signals above and, optionally, EEG band power. The formulas and validation status are below.
+Every metric the app exposes is computed from the signals above and, optionally, EEG band power. The formulas and validation status are below.
 
 ### Focus score (0–100)
 
@@ -79,7 +79,7 @@ Every metric the daemon exposes is computed from the signals above and, optional
 | Mouse idle ratio in active window | + | `mousemove` gaps |
 | Page-revisit churn (same domain, < 30 s apart) | − | navigation history map |
 
-The weights are documented hyperparameters in the daemon and tuneable per user. Browser-only focus has not been validated against external instruments; treat as **exploratory**.
+The weights are documented hyperparameters in the app and tuneable per user. Browser-only focus has not been validated against external instruments; treat as **exploratory**.
 
 **With EEG.** When a headset connected to NeuroSkill is streaming, the browser-only score is blended (50/50 by default) with a band-amplitude ratio derived from electrodes:
 
@@ -87,7 +87,7 @@ The weights are documented hyperparameters in the daemon and tuneable per user. 
 BAR = (θ + α) / β
 ```
 
-This BAR is based on Lubar's theta/beta work on attention regulation [[3]](#references) and Klimesch's reviews of α/θ oscillations and cognitive performance [[2]](#references). The mapping `BAR → focus 0..100` is a daemon-side normalisation, not a clinical score.
+This BAR is based on Lubar's theta/beta work on attention regulation [[3]](#references) and Klimesch's reviews of α/θ oscillations and cognitive performance [[2]](#references). The mapping `BAR → focus 0..100` is an app-side normalisation, not a clinical score.
 
 **What can go wrong.** Dry-electrode consumer EEG is sensitive to electrode fit, skin contact, motion, jaw clench, eye-blink artefacts, electrode impedance, and stimulants (caffeine in particular shifts β power [[4]](#references)). Treat the EEG-blended score as a *research artifact*, not a measurement.
 
@@ -143,7 +143,7 @@ Pure rule-based classifier in [`src/core/classify.ts`](src/core/classify.ts) —
 
 > "Was this a chat with an AI assistant, and how many turns?"
 
-Provider-by-provider DOM probes for ChatGPT, Claude, Gemini, Perplexity, Copilot, Poe, You.com, Phind, HuggingFace Chat, Pi, Character.ai, and Cohere. Records turn count, streaming state, and detected-input boolean — not the prompts themselves. Used by the daemon to attribute portions of your day to AI-mediated work.
+Provider-by-provider DOM probes for ChatGPT, Claude, Gemini, Perplexity, Copilot, Poe, You.com, Phind, HuggingFace Chat, Pi, Character.ai, and Cohere. Records turn count, streaming state, and detected-input boolean — not the prompts themselves. Used by the app to attribute portions of your day to AI-mediated work.
 
 ---
 
@@ -167,22 +167,22 @@ If a study moves a metric out of the "exploratory" column, this table is where w
 
 ## Architecture
 
-The extension is a thin client. All inference (focus score, flow heuristic, distraction/procrastination scores, EEG correlation) runs in the local **NeuroSkill daemon** on `127.0.0.1`. The extension streams structured events; the daemon answers queries.
+The extension is a thin client. All inference (focus score, flow heuristic, distraction/procrastination scores, EEG correlation) runs in the **NeuroSkill app**, which serves a local API on `127.0.0.1`. The extension streams structured events; the app answers queries.
 
-- **Background service worker** (`src/background.ts`) — owns the tab/navigation/bookmark/download event firehose and the connection to the daemon. Batches events on a 2 s default cadence.
+- **Background service worker** (`src/background.ts`) — owns the tab/navigation/bookmark/download event firehose and the connection to the app. Batches events on a 2 s default cadence.
 - **Content script** (`src/content.ts`) — runs in every tab; measures scroll/reading/mouse/click/clipboard/media/page-profile signals. Never reads form values, never reads clipboard contents.
 - **Popup** (`src/popup/`) — current focus score, flow state, distraction hint, deep-work minutes today.
-- **Options page** (`src/options/`) — daemon connection, privacy mode, per-channel toggles, domain allow/blocklist.
+- **Options page** (`src/options/`) — pairing with the app, privacy mode, per-channel toggles, domain allow/blocklist.
 
-If the daemon is down, the extension fails closed: no events are buffered or sent, the popup shows a "not connected" state.
+If the app is not running, or refuses the token, the extension fails closed: no events are sent, and the popup says which ("App not running" or "Token refused", with what to do on hover) and hides the brain-state cards. Events wait in memory (the newest 5,000) while the service worker runs, and are sent once the app takes them.
 
-Port autodiscovery probes `18444` (production) and `18445` (dev). The daemon's auth token lives in your user config dir (`~/Library/Application Support/skill/daemon/auth.token` on macOS, equivalents elsewhere). Both are zero-config in the common case.
+The app listens on port `18444`. The extension cannot read files, so it gets the app's token by pairing in Settings (paste it, or pair with the TOTP flow). The app accepts the token it currently has on disk (`~/Library/Application Support/skill/daemon/auth.token` on macOS, equivalents elsewhere); if that changes, pair again.
 
 ---
 
 ## Setup
 
-1. Install and run the [NeuroSkill app](https://neuroskill.com) — it bundles the daemon.
+1. Install and run the [NeuroSkill app](https://neuroskill.com).
 2. Install this extension from the Chrome Web Store, Firefox Add-ons, or as an unpacked build (see [Development](#development)).
 3. Open the popup. The connection indicator should turn green within a few seconds.
 
@@ -214,12 +214,12 @@ No accounts, no PATs, no config. Pin a port in the options page if you need to.
 | `tabs` | Detect tab switch, open, close, count — the core attention signal. |
 | `activeTab` | Know which tab is foregrounded right now. |
 | `webNavigation` | Distinguish link-click from typed-URL from back/forward (navigation-type signal). |
-| `storage` | Persist your settings and the cached daemon port locally. |
-| `alarms` | Periodic poll of the daemon for brain state. |
+| `storage` | Persist your settings locally. |
+| `alarms` | Periodic poll of the app for brain state. |
 | `bookmarks` | Log bookmark-created events (you bookmarked something — a deliberate-save signal). |
 | `downloads` | Log download-started events (file type only). |
 | `notifications` | Surface fatigue-coach prompts when you've enabled them. |
-| `host_permissions: 127.0.0.1:18444 / :18445` | Talk to the local daemon. The only network destination. |
+| `host_permissions: 127.0.0.1:18444` | Talk to the NeuroSkill app's local API. The only network destination. |
 | `<all_urls>` content script | Reading-time / scroll / mouse / page-profile signals require running on every site you visit. Honours the privacy-mode and domain blocklist settings. |
 
 ---
@@ -229,8 +229,8 @@ No accounts, no PATs, no config. Pin a port in the options page if you need to.
 | Setting | Default | What it does |
 |---|---|---|
 | `enabled` | `true` | Master kill-switch |
-| `daemonHost` | `127.0.0.1` | Daemon host (don't change unless you know why) |
-| `daemonPort` | `0` | `0` = autodiscover `18444` / `18445` |
+| `daemonHost` | `127.0.0.1` | Host of the app's local API (don't change unless you know why) |
+| `daemonPort` | `0` | `0` = the app's port, `18444` (the only port the manifest allows) |
 | `batchIntervalMs` | `2000` | Event flush cadence |
 | `privacyMode` | `domain_only` | `domain_only` / `title_and_domain` / `full_url` |
 | `trackScrollDepth` | `true` | Capture scroll-depth and reversal signals |
@@ -276,7 +276,7 @@ npm run test            # vitest unit tests
 npm run test:e2e        # playwright
 ```
 
-Run the [NeuroSkill app](https://github.com/NeuroSkill-com/skill) (`scripts/cli.sh dev` in a clone of that repo, or the installed app); its daemon listens on port 18444 and the extension will autodiscover it. To test against a second daemon, start it with `SKILL_DAEMON_ADDR=127.0.0.1:18445`.
+Run the [NeuroSkill app](https://github.com/NeuroSkill-com/skill) (`scripts/cli.sh dev` in a clone of that repo, or the installed app); it listens on port 18444, where the extension looks by default.
 
 **Loading the unpacked build:**
 

@@ -33,7 +33,7 @@ export type PrivacyMode = "domain_only" | "full_url" | "title_and_domain";
 export interface BrowserConfig {
   enabled: boolean;
   daemonHost: string;
-  daemonPort: number; // 0 = autodiscover
+  daemonPort: number; // 0 = the app's port, 18444
   batchIntervalMs: number;
   privacyMode: PrivacyMode;
   trackScrollDepth: boolean;
