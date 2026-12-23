@@ -81,7 +81,7 @@ Every metric the daemon exposes is computed from the signals above and, optional
 
 The weights are documented hyperparameters in the daemon and tuneable per user. Browser-only focus has not been validated against external instruments; treat as **exploratory**.
 
-**With EEG.** When a headset, conneced to NeuroSkill is streaming, the browser-only score is blended (50/50 by default) with a band-amplitude ratio derived from electrodes:
+**With EEG.** When a headset connected to NeuroSkill is streaming, the browser-only score is blended (50/50 by default) with a band-amplitude ratio derived from electrodes:
 
 ```
 BAR = (θ + α) / β
@@ -276,7 +276,7 @@ npm run test            # vitest unit tests
 npm run test:e2e        # playwright
 ```
 
-Run the [NeuroSkill daemon](https://github.com/NeuroSkill-com/skill) on port 18445 (`npm run tauri dev` from the parent monorepo) and the extension will autodiscover it.
+Run the [NeuroSkill app](https://github.com/NeuroSkill-com/skill) (`scripts/cli.sh dev` in a clone of that repo, or the installed app); its daemon listens on port 18444 and the extension will autodiscover it. To test against a second daemon, start it with `SKILL_DAEMON_ADDR=127.0.0.1:18445`.
 
 **Loading the unpacked build:**
 
