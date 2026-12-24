@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Centralized event schema — single source of truth for browser events.
 // Every event type has an explicit interface with only the fields it uses.

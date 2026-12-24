@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Background service worker — entry point for the browser extension.
 // Mirrors the lifecycle in extensions/vscode/src/extension.ts:

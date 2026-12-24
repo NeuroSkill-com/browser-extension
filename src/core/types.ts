@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // Re-exports BrowserEvent from the centralized schema (single source of truth).
 // Config and brain state types remain here — they aren't event types.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // BrainMonitor — polls brain state from the daemon every 30s.
 // Mirrors extensions/vscode/src/brain.ts but uses browser badge/popup

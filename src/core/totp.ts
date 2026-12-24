@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 NeuroSkill.com
+// Copyright (C) 2026–2027 NeuroSkill.com
 //
 // TOTP generation (RFC 6238) — extracted for testability.
 // Uses Web Crypto API (available in both browser and Node 20+).
